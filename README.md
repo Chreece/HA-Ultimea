@@ -76,6 +76,7 @@ All profiles below are included in stable 2026.12.23. The status column distingu
 | Poseidon D80 (non-Boom) | D80 Boom controls except X-Upmix | 🧪 Reporter-tested locally · [upstream retest requested](https://github.com/Chreece/HA-Ultimea/issues/44) |
 | Poseidon D50 | Power, volume, mute, inputs, 8 mode selections | 🧪 Capture-backed · [HA hardware retest requested](https://github.com/Chreece/HA-Ultimea/issues/43) |
 | Poseidon M60 | Power off, volume, mute, inputs, sound modes | 🧪 Capture-backed · HA hardware retest requested |
+| Aura A30 | Power on/off while BLE reachable, volume, mute, Optical/Bluetooth, Movie/Music modes | 🧪 Beta · tested in HA on U2501 / V49 |
 | Aura A60 Pro | Read-only status | 🔎 Read-only · [V57 diagnostic evidence](https://github.com/Chreece/HA-Ultimea/issues/40) |
 | Apollo S40 Pro | V36 power on/off while BLE reachable, 0–100 volume, five inputs (ARC/Optical/AUX/Bluetooth/USB), six modes + Custom EQ and Style, ten EQ bands, nine Style presets, mute, six display brightness settings, prompt sound, auto standby, screen timeout | ✅ [V36 tested · Style and all ten EQ bands restore after reload and wake](https://github.com/Chreece/HA-Ultimea/issues/45#issuecomment-7960554763) |
 | Poseidon M20 Pro | Power on/off while BLE reachable, volume, mute switch, four inputs, six modes, Bass/Midrange/Treble | ✅ [Hardware confirmed · volume range, tone labels, mute switch and wake recovery](https://github.com/Chreece/HA-Ultimea/issues/46#issuecomment-7885860636) |

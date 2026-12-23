@@ -86,6 +86,7 @@ POSEIDON_D70_MODEL = "Poseidon D70"
 POSEIDON_M60_MODEL = "Poseidon M60"
 AURA_A40_MODEL = "Aura A40"
 AURA_A60_PRO_MODEL = "Aura A60 Pro"
+AURA_A30_MODEL = "Aura A30"
 
 VERIFIED_D80_FEATURES = frozenset(
     {
@@ -743,6 +744,38 @@ F40_PROFILE = UltimeaModelProfile(
     power_off_disconnect_fallback=False,
 )
 
+A30_FEATURES = frozenset(
+    {Feature.POWER, Feature.MUTE, Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE}
+)
+# Aura A30 (model id U2501, firmware V49, common GATT transport, protocol v1).
+# Hardware-tested from Home Assistant with state read back after each write:
+# power off AND power on over BLE, volume, mute, Optical <-> Bluetooth, and
+# sound modes Movie and Music. Only those values are enabled. Curve EQ, style
+# and X-Upmix reads did not answer on this unit, so they are not exposed.
+A30_PROFILE = UltimeaModelProfile(
+    key="aura_a30",
+    verified=True,
+    verified_features=A30_FEATURES,
+    wire_features={f: D80_WIRE_FEATURES[f] for f in A30_FEATURES},
+    source_control_values={
+        Source.OPTICAL: SOURCE_TO_VALUE[Source.OPTICAL],
+        Source.BLUETOOTH: SOURCE_TO_VALUE[Source.BLUETOOTH],
+    },
+    source_info_values={
+        0x01: Source.OPTICAL,
+        0x02: Source.BLUETOOTH,
+    },
+    source_names=DEFAULT_SOURCE_NAMES,
+    sound_mode_values={
+        SoundMode.MOVIE: SOUND_MODE_TO_VALUE[SoundMode.MOVIE],
+        SoundMode.MUSIC: SOUND_MODE_TO_VALUE[SoundMode.MUSIC],
+    },
+    sound_mode_read_values={0x01: SoundMode.MOVIE, 0x02: SoundMode.MUSIC},
+    default_volume_max=100,
+    power_on_supported=True,
+    power_off_disconnect_fallback=False,
+)
+
 GENERIC_COMMON_PROFILE = UltimeaModelProfile(key="generic_common", verified=False)
 
 
@@ -759,6 +792,7 @@ MODEL_PROFILES = {
     POSEIDON_M20_PRO_MODEL.casefold(): M20_PRO_PROFILE,
     AURA_A40_MODEL.casefold(): A40_PROFILE,
     AURA_A60_PRO_MODEL.casefold(): A60_PRO_PROFILE,
+    AURA_A30_MODEL.casefold(): A30_PROFILE,
 }
 
 
@@ -786,12 +820,12 @@ def resolve_reported_model(
     if model.strip().casefold().startswith(("poseidon ", "aura ", "apollo ", "skywave ", "nova ", "solo ")):
         return model
     advertised = (advertised_name or "").strip().casefold().removesuffix(" ble").rstrip()
-    if (
-        advertised == POSEIDON_D50_MODEL.casefold()
-        and transport == TRANSPORT_COMMON
-        and protocol_version == 1
-    ):
-        return POSEIDON_D50_MODEL
+    if transport == TRANSPORT_COMMON and protocol_version == 1:
+        # Renaming the soundbar in the ULTIMEA app makes these firmwares
+        # return the nickname as the model; the BLE advertisement keeps it.
+        for nickname_model in (POSEIDON_D50_MODEL, AURA_A30_MODEL):
+            if advertised == nickname_model.casefold():
+                return nickname_model
     return model
 
 
