@@ -973,6 +973,17 @@ class UltimeaDevice:
             raise UltimeaCommandError(
                 f"{feature.value.replace('_', ' ')} write is not verified for this ULTIMEA model"
             )
+        # Model-scoped identity (firmware/protocol/transport), e.g. A30 V49
+        # common-v1, applies to every SET including direct service calls.
+        if not profile_for_model(self.identity.model).control.identity_matches(
+            getattr(self.identity, "firmware", None),
+            getattr(self.identity, "protocol_version", None),
+            getattr(self, "transport", None),
+            feature,
+        ):
+            raise UltimeaCommandError(
+                f"{feature.value.replace('_', ' ')} write is not verified for this firmware or connection"
+            )
         spec = profile_for_model(self.identity.model).wire_spec(feature)
         if spec is None or spec.write is None or (spec.write.group, spec.write.command) != (GROUP_CONTROL, command):
             raise UltimeaCommandError("Control command does not match the verified feature mapping")

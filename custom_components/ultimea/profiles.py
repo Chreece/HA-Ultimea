@@ -747,34 +747,39 @@ F40_PROFILE = UltimeaModelProfile(
 A30_FEATURES = frozenset(
     {Feature.POWER, Feature.MUTE, Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE}
 )
+A30_SOURCES: Mapping[Source, int] = {
+    Source.OPTICAL: SOURCE_TO_VALUE[Source.OPTICAL],
+    Source.BLUETOOTH: SOURCE_TO_VALUE[Source.BLUETOOTH],
+    Source.AUX: SOURCE_TO_VALUE[Source.AUX],
+    Source.USB: SOURCE_TO_VALUE[Source.USB],
+}
+A30_VOLUME_MAX = 100
 # Aura A30 (model id U2501, firmware V49, common GATT transport, protocol v1).
 # Hardware-tested from Home Assistant with state read back after each write:
-# power off AND power on over BLE, volume, mute, Optical <-> Bluetooth, and
-# sound modes Movie and Music. Only those values are enabled. Curve EQ, style
-# and X-Upmix reads did not answer on this unit, so they are not exposed.
+# power off AND power on over BLE, volume, mute, the four physical inputs
+# (Optical, Bluetooth, AUX, USB; the A30 has no ARC) and the six standard
+# sound modes. The bar did not acknowledge Custom EQ (0x07) or Style (0x08)
+# selection, and curve EQ, Style and X-Upmix reads did not answer, so none of
+# those are exposed. Writes are scoped to the tested V49/common-v1 identity.
 A30_PROFILE = UltimeaModelProfile(
     key="aura_a30",
     verified=True,
     model_number="U2501",
     verified_features=A30_FEATURES,
     wire_features={f: D80_WIRE_FEATURES[f] for f in A30_FEATURES},
-    source_control_values={
-        Source.OPTICAL: SOURCE_TO_VALUE[Source.OPTICAL],
-        Source.BLUETOOTH: SOURCE_TO_VALUE[Source.BLUETOOTH],
-    },
-    source_info_values={
-        0x01: Source.OPTICAL,
-        0x02: Source.BLUETOOTH,
-    },
+    source_control_values=A30_SOURCES,
+    source_info_values={value: source for source, value in A30_SOURCES.items()},
+    # Explicit push map: an unmapped pushed input clears the decoded source.
+    source_push_values={value: source for source, value in A30_SOURCES.items()},
     source_names=DEFAULT_SOURCE_NAMES,
-    sound_mode_values={
-        SoundMode.MOVIE: SOUND_MODE_TO_VALUE[SoundMode.MOVIE],
-        SoundMode.MUSIC: SOUND_MODE_TO_VALUE[SoundMode.MUSIC],
-    },
-    sound_mode_read_values={0x01: SoundMode.MOVIE, 0x02: SoundMode.MUSIC},
-    default_volume_max=100,
+    sound_mode_values=STANDARD_MODES,
+    sound_mode_read_values={value: mode for mode, value in STANDARD_MODES.items()},
+    default_volume_max=A30_VOLUME_MAX,
+    raw_volume_ceiling=A30_VOLUME_MAX,
+    enforce_raw_volume_ceiling=True,
     power_on_supported=True,
     power_off_disconnect_fallback=False,
+    control=ControlPolicy(firmware="V49", protocol_version=1, transport=TRANSPORT_COMMON),
 )
 
 GENERIC_COMMON_PROFILE = UltimeaModelProfile(key="generic_common", verified=False)
@@ -812,31 +817,56 @@ def profile_for_model(model: str | None) -> UltimeaModelProfile:
 SERIAL_MODEL_NUMBERS: Mapping[str, str] = {"U2501": AURA_A30_MODEL}
 
 
+IDENTITY_CONFLICT_SUFFIX = " (identity conflict)"
+
+
+def _canonical_model(model: str) -> str | None:
+    normalized = model.strip().casefold()
+    for name in (*SERIAL_MODEL_NUMBERS.values(), POSEIDON_D50_MODEL):
+        if normalized == name.casefold():
+            return name
+    return None
+
+
 def resolve_reported_model(
     model: str, advertised_name: str | None, transport: str | None,
     protocol_version: int | None, serial: str | None = None,
 ) -> str:
-    """Recognize the D50's nickname-returning firmware using its BLE identity.
+    """Recognize models whose firmware returns the app nickname as the model.
 
-    Only the exact advertised model (optionally with BLE suffix), common GATT
-    transport and v1 protocol are established by issue #43. Never promote a
-    nickname alone or override another explicit product identity.
+    The D50 (issue #43) and the Aura A30 return the user's ULTIMEA app
+    nickname from the model GET. Two identities survive a rename and are
+    only trusted on the common GATT transport with protocol v1: the exact
+    advertised model name (D50, A30; the A30 advertises only its address
+    while connected) and the serial's product-code prefix (A30: U2501).
+
+    A nickname alone is never promoted. An explicit, known product identity
+    is kept unless the serial names a different product; any disagreement
+    between identities resolves to a read-only conflict marker.
     """
+    common_v1 = transport == TRANSPORT_COMMON and protocol_version == 1
+    prefix = (serial or "").strip()[:5].upper()
+    serial_model = SERIAL_MODEL_NUMBERS.get(prefix) if common_v1 else None
     if profile_for_model(model) is not GENERIC_COMMON_PROFILE:
-        return model
-    if model.strip().casefold().startswith(("poseidon ", "aura ", "apollo ", "skywave ", "nova ", "solo ")):
+        explicit = _canonical_model(model)
+        if serial_model and explicit != serial_model:
+            return model + IDENTITY_CONFLICT_SUFFIX
         return model
     advertised = (advertised_name or "").strip().casefold().removesuffix(" ble").rstrip()
-    serial_model = SERIAL_MODEL_NUMBERS.get((serial or "")[:5].upper())
-    if serial_model and transport == TRANSPORT_COMMON and protocol_version == 1:
-        return serial_model
-    if transport == TRANSPORT_COMMON and protocol_version == 1:
-        # Renaming the soundbar in the ULTIMEA app makes these firmwares
-        # return the nickname as the model; the BLE advertisement keeps it.
+    advertised_model = None
+    if common_v1:
         for nickname_model in (POSEIDON_D50_MODEL, AURA_A30_MODEL):
             if advertised == nickname_model.casefold():
-                return nickname_model
-    return model
+                advertised_model = nickname_model
+    candidates = {m for m in (serial_model, advertised_model) if m}
+    if len(candidates) > 1:
+        return model + IDENTITY_CONFLICT_SUFFIX
+    if serial_model:
+        return serial_model
+    if model.strip().casefold().startswith(("poseidon ", "aura ", "apollo ", "skywave ", "nova ", "solo ")):
+        # Family-style names without a serial match may be other products.
+        return model
+    return advertised_model or model
 
 
 def default_volume_max_for_model(model: str | None) -> int:

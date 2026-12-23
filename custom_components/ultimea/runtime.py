@@ -410,7 +410,9 @@ class UltimeaDevice(AdvancedAudioMixin, BaseUltimeaDevice):
     async def async_set_volume(self, raw_volume: int) -> None:
         if (self.model_profile.enforce_raw_volume_ceiling
                 and not 0 <= raw_volume <= self.model_profile.raw_volume_ceiling):
-            raise UltimeaCommandError("M20 Pro volume is outside the confirmed 0–31 range")
+            raise UltimeaCommandError(
+                f"Volume is outside the confirmed 0–{self.model_profile.raw_volume_ceiling} range"
+            )
         await super().async_set_volume(raw_volume)
 
     def _m20_tone_read_needed(self) -> bool:
