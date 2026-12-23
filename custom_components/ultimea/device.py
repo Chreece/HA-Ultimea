@@ -827,7 +827,9 @@ class UltimeaDevice:
         # BLE advertisement, never a user-editable config-entry title.
         info = bluetooth.async_last_service_info(self.hass, self.address, connectable=True)
         advertised_name = info.name if info is not None else self.last_seen_name
-        model = resolve_reported_model(model, advertised_name, self._transport, protocol_version)
+        model = resolve_reported_model(
+            model, advertised_name, self._transport, protocol_version, serial
+        )
         profile = profile_for_model(model)
         self.identity = UltimeaIdentity(
             model=model,

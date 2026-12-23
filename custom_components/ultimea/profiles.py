@@ -755,6 +755,7 @@ A30_FEATURES = frozenset(
 A30_PROFILE = UltimeaModelProfile(
     key="aura_a30",
     verified=True,
+    model_number="U2501",
     verified_features=A30_FEATURES,
     wire_features={f: D80_WIRE_FEATURES[f] for f in A30_FEATURES},
     source_control_values={
@@ -805,9 +806,15 @@ def profile_for_model(model: str | None) -> UltimeaModelProfile:
     return GENERIC_COMMON_PROFILE
 
 
+# Product codes from the serial prefix. The serial is not user-editable,
+# unlike the model GET (which returns the app nickname after a rename) and
+# the advertised name (which shows only the address while connected).
+SERIAL_MODEL_NUMBERS: Mapping[str, str] = {"U2501": AURA_A30_MODEL}
+
+
 def resolve_reported_model(
     model: str, advertised_name: str | None, transport: str | None,
-    protocol_version: int | None,
+    protocol_version: int | None, serial: str | None = None,
 ) -> str:
     """Recognize the D50's nickname-returning firmware using its BLE identity.
 
@@ -820,6 +827,9 @@ def resolve_reported_model(
     if model.strip().casefold().startswith(("poseidon ", "aura ", "apollo ", "skywave ", "nova ", "solo ")):
         return model
     advertised = (advertised_name or "").strip().casefold().removesuffix(" ble").rstrip()
+    serial_model = SERIAL_MODEL_NUMBERS.get((serial or "")[:5].upper())
+    if serial_model and transport == TRANSPORT_COMMON and protocol_version == 1:
+        return serial_model
     if transport == TRANSPORT_COMMON and protocol_version == 1:
         # Renaming the soundbar in the ULTIMEA app makes these firmwares
         # return the nickname as the model; the BLE advertisement keeps it.

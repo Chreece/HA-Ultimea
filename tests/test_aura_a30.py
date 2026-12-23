@@ -67,3 +67,16 @@ def test_d50_nickname_resolution_unchanged() -> None:
     assert profiles.resolve_reported_model(
         "My Bar", "Poseidon D50 BLE", const.TRANSPORT_COMMON, 1
     ) == "Poseidon D50"
+
+
+def test_a30_nickname_resolves_from_serial_prefix() -> None:
+    # While connected the advertisement carries only the address.
+    assert profiles.resolve_reported_model(
+        "Living Room Soundbar", "D3:B1:EE:F5:42:01", const.TRANSPORT_COMMON, 1, "U2501ABC123"
+    ) == "Aura A30"
+    assert profiles.resolve_reported_model(
+        "Living Room Soundbar", None, const.TRANSPORT_CUSTOM, 1, "U2501ABC123"
+    ) == "Living Room Soundbar"
+    assert profiles.resolve_reported_model(
+        "Living Room Soundbar", None, const.TRANSPORT_COMMON, 1, "U9999ABC123"
+    ) == "Living Room Soundbar"
