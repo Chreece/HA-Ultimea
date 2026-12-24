@@ -86,6 +86,7 @@ POSEIDON_D70_MODEL = "Poseidon D70"
 POSEIDON_M60_MODEL = "Poseidon M60"
 AURA_A40_MODEL = "Aura A40"
 AURA_A60_PRO_MODEL = "Aura A60 Pro"
+AURA_A30_MODEL = "Aura A30"
 
 VERIFIED_D80_FEATURES = frozenset(
     {
@@ -743,6 +744,44 @@ F40_PROFILE = UltimeaModelProfile(
     power_off_disconnect_fallback=False,
 )
 
+A30_FEATURES = frozenset(
+    {Feature.POWER, Feature.MUTE, Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE}
+)
+A30_SOURCES: Mapping[Source, int] = {
+    Source.OPTICAL: SOURCE_TO_VALUE[Source.OPTICAL],
+    Source.BLUETOOTH: SOURCE_TO_VALUE[Source.BLUETOOTH],
+    Source.AUX: SOURCE_TO_VALUE[Source.AUX],
+    Source.USB: SOURCE_TO_VALUE[Source.USB],
+}
+A30_VOLUME_MAX = 100
+# Aura A30 (model id U2501, firmware V49, common GATT transport, protocol v1).
+# Hardware-tested from Home Assistant with state read back after each write:
+# power off AND power on over BLE, volume, mute, the four physical inputs
+# (Optical, Bluetooth, AUX, USB; the A30 has no ARC) and the six standard
+# sound modes. The bar did not acknowledge Custom EQ (0x07) or Style (0x08)
+# selection, and curve EQ, Style and X-Upmix reads did not answer, so none of
+# those are exposed. Writes are scoped to the tested V49/common-v1 identity.
+A30_PROFILE = UltimeaModelProfile(
+    key="aura_a30",
+    verified=True,
+    model_number="U2501",
+    verified_features=A30_FEATURES,
+    wire_features={f: D80_WIRE_FEATURES[f] for f in A30_FEATURES},
+    source_control_values=A30_SOURCES,
+    source_info_values={value: source for source, value in A30_SOURCES.items()},
+    # Explicit push map: an unmapped pushed input clears the decoded source.
+    source_push_values={value: source for source, value in A30_SOURCES.items()},
+    source_names=DEFAULT_SOURCE_NAMES,
+    sound_mode_values=STANDARD_MODES,
+    sound_mode_read_values={value: mode for mode, value in STANDARD_MODES.items()},
+    default_volume_max=A30_VOLUME_MAX,
+    raw_volume_ceiling=A30_VOLUME_MAX,
+    enforce_raw_volume_ceiling=True,
+    power_on_supported=True,
+    power_off_disconnect_fallback=False,
+    control=ControlPolicy(firmware="V49", protocol_version=1, transport=TRANSPORT_COMMON),
+)
+
 GENERIC_COMMON_PROFILE = UltimeaModelProfile(key="generic_common", verified=False)
 
 
@@ -759,6 +798,7 @@ MODEL_PROFILES = {
     POSEIDON_M20_PRO_MODEL.casefold(): M20_PRO_PROFILE,
     AURA_A40_MODEL.casefold(): A40_PROFILE,
     AURA_A60_PRO_MODEL.casefold(): A60_PRO_PROFILE,
+    AURA_A30_MODEL.casefold(): A30_PROFILE,
 }
 
 
@@ -771,27 +811,56 @@ def profile_for_model(model: str | None) -> UltimeaModelProfile:
     return GENERIC_COMMON_PROFILE
 
 
+# Product codes from the serial prefix. The serial is not user-editable,
+# unlike the model GET (which returns the app nickname after a rename) and
+# the advertised name (which shows only the address while connected).
+SERIAL_MODEL_NUMBERS: Mapping[str, str] = {"U2501": AURA_A30_MODEL}
+
+
+IDENTITY_CONFLICT_SUFFIX = " (identity conflict)"
+
+
+# Known identities can rule out an A30 even when they are not trusted to
+# select a writable profile from a nickname.
+_KNOWN_MODELS = frozenset(MODEL_PROFILES) | frozenset(
+    name.casefold() for name in APK_EMBEDDED_MODELS
+)
+_MODELS_BY_PRODUCT_CODE = {
+    profile.model_number: name
+    for name, profile in MODEL_PROFILES.items()
+    if profile.model_number
+}
+
+
 def resolve_reported_model(
     model: str, advertised_name: str | None, transport: str | None,
-    protocol_version: int | None,
+    protocol_version: int | None, serial: str | None = None,
 ) -> str:
-    """Recognize the D50's nickname-returning firmware using its BLE identity.
+    """Resolve D50 and A30 nicknames, keeping conflicting A30 identities read-only."""
+    reported = model.strip().casefold()
+    advertised = (advertised_name or "").strip().casefold().removesuffix(" ble").rstrip()
+    prefix = (serial or "").strip()[:5].upper()
 
-    Only the exact advertised model (optionally with BLE suffix), common GATT
-    transport and v1 protocol are established by issue #43. Never promote a
-    nickname alone or override another explicit product identity.
-    """
+    # Check all known evidence before accepting even an explicit model GET.
+    # An address or a free-form nickname supplies no competing identity.
+    identities = {reported, advertised} & _KNOWN_MODELS
+    if product := _MODELS_BY_PRODUCT_CODE.get(prefix):
+        identities.add(product)
+    if AURA_A30_MODEL.casefold() in identities and len(identities) > 1:
+        return model + IDENTITY_CONFLICT_SUFFIX
+
+    if transport != TRANSPORT_COMMON or protocol_version != 1:
+        return model
     if profile_for_model(model) is not GENERIC_COMMON_PROFILE:
         return model
-    if model.strip().casefold().startswith(("poseidon ", "aura ", "apollo ", "skywave ", "nova ", "solo ")):
+    if serial_model := SERIAL_MODEL_NUMBERS.get(prefix):
+        return serial_model
+    if reported.startswith(("poseidon ", "aura ", "apollo ", "skywave ", "nova ", "solo ")):
+        # Family-style names without a serial match may be other products.
         return model
-    advertised = (advertised_name or "").strip().casefold().removesuffix(" ble").rstrip()
-    if (
-        advertised == POSEIDON_D50_MODEL.casefold()
-        and transport == TRANSPORT_COMMON
-        and protocol_version == 1
-    ):
-        return POSEIDON_D50_MODEL
+    for nickname_model in (POSEIDON_D50_MODEL, AURA_A30_MODEL):
+        if advertised == nickname_model.casefold():
+            return nickname_model
     return model
 
 

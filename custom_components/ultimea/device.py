@@ -823,11 +823,13 @@ class UltimeaDevice:
             f"V{int.from_bytes(firmware_raw, 'little')}" if firmware_raw else None
         )
 
-        # The D50 V34 model GET returns the app nickname. Prefer the actual
+        # The D50 and A30 may return an app nickname. Use the actual
         # BLE advertisement, never a user-editable config-entry title.
         info = bluetooth.async_last_service_info(self.hass, self.address, connectable=True)
         advertised_name = info.name if info is not None else self.last_seen_name
-        model = resolve_reported_model(model, advertised_name, self._transport, protocol_version)
+        model = resolve_reported_model(
+            model, advertised_name, self._transport, protocol_version, serial
+        )
         profile = profile_for_model(model)
         self.identity = UltimeaIdentity(
             model=model,
@@ -970,6 +972,17 @@ class UltimeaDevice:
         if not can_write_feature(self.identity.model, feature, self.capabilities.features):
             raise UltimeaCommandError(
                 f"{feature.value.replace('_', ' ')} write is not verified for this ULTIMEA model"
+            )
+        # Model-scoped identity (firmware/protocol/transport), e.g. A30 V49
+        # common-v1, applies to every SET including direct service calls.
+        if not profile_for_model(self.identity.model).control.identity_matches(
+            getattr(self.identity, "firmware", None),
+            getattr(self.identity, "protocol_version", None),
+            getattr(self, "transport", None),
+            feature,
+        ):
+            raise UltimeaCommandError(
+                f"{feature.value.replace('_', ' ')} write is not verified for this firmware or connection"
             )
         spec = profile_for_model(self.identity.model).wire_spec(feature)
         if spec is None or spec.write is None or (spec.write.group, spec.write.command) != (GROUP_CONTROL, command):

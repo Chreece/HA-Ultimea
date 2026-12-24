@@ -65,7 +65,7 @@ Download the source archive of the desired [release](https://github.com/Chreece/
 
 ## Device support
 
-All profiles below are included in stable 2026.12.23. The status column distinguishes hardware-confirmed controls from capture-backed or partially tested features; a stable package is not proof of every device/firmware combination.
+[Beta 2026.12.24b1](https://github.com/Chreece/HA-Ultimea/releases/tag/2026.12.24b1) adds Aura A30 controls. Stable 2026.12.23 includes the other profiles below. Check the status column for the level of hardware testing on each model.
 
 | Soundbar | Available controls | Status |
 | --- | --- | --- |
@@ -76,6 +76,7 @@ All profiles below are included in stable 2026.12.23. The status column distingu
 | Poseidon D80 (non-Boom) | D80 Boom controls except X-Upmix | 🧪 Reporter-tested locally · [upstream retest requested](https://github.com/Chreece/HA-Ultimea/issues/44) |
 | Poseidon D50 | Power, volume, mute, inputs, 8 mode selections | 🧪 Capture-backed · [HA hardware retest requested](https://github.com/Chreece/HA-Ultimea/issues/43) |
 | Poseidon M60 | Power off, volume, mute, inputs, sound modes | 🧪 Capture-backed · HA hardware retest requested |
+| Aura A30 | Power on/off while BLE reachable, 0–100 volume, mute, four inputs (Optical/Bluetooth/AUX/USB), six modes; writes scoped to V49 common-v1 | 🧪 Beta · tested in HA on U2501 / V49 |
 | Aura A60 Pro | Read-only status | 🔎 Read-only · [V57 diagnostic evidence](https://github.com/Chreece/HA-Ultimea/issues/40) |
 | Apollo S40 Pro | V36 power on/off while BLE reachable, 0–100 volume, five inputs (ARC/Optical/AUX/Bluetooth/USB), six modes + Custom EQ and Style, ten EQ bands, nine Style presets, mute, six display brightness settings, prompt sound, auto standby, screen timeout | ✅ [V36 tested · Style and all ten EQ bands restore after reload and wake](https://github.com/Chreece/HA-Ultimea/issues/45#issuecomment-7960554763) |
 | Poseidon M20 Pro | Power on/off while BLE reachable, volume, mute switch, four inputs, six modes, Bass/Midrange/Treble | ✅ [Hardware confirmed · volume range, tone labels, mute switch and wake recovery](https://github.com/Chreece/HA-Ultimea/issues/46#issuecomment-7885860636) |
@@ -147,6 +148,8 @@ No programming experience is needed. A simple confirmation that a feature works 
 - [MIT license](LICENSE)
 
 ## Contributors
+
+Many thanks to [@jbouganim](https://github.com/jbouganim) for [Aura A30 support](https://github.com/Chreece/HA-Ultimea/pull/71), the regression tests and the time spent checking each control in Home Assistant and on the soundbar itself.
 
 Thank you to the community for making the December stable release possible: [@Diablec](https://github.com/Diablec) (Apollo and French translation), [@TeddyZee](https://github.com/TeddyZee) (X40), [@riesemann](https://github.com/riesemann) (M20 Pro), [@rpi4aosp14-create](https://github.com/rpi4aosp14-create) (F40), [@ReplicaObscura](https://github.com/ReplicaObscura) (M100), [@knielsen1967](https://github.com/knielsen1967) (D80), [@jsamonas](https://github.com/jsamonas) (D50), and [@joaovorocha](https://github.com/joaovorocha) (A60 Pro). See the [Changelog](CHANGELOG.md) for individual evidence and credits.
 

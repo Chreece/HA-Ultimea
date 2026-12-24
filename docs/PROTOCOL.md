@@ -214,6 +214,12 @@ is retained as undocumented and has no entity/control mapping. The sanitized
 regression fixture is `tests/fixtures/poseidon_m60_diagnostic.json`; it has no
 device address, identifier or serial number.
 
+## Aura A30 U2501 V49 ([PR #71](https://github.com/Chreece/HA-Ultimea/pull/71))
+
+[@jbouganim](https://github.com/Chreece/HA-Ultimea/pull/71#issuecomment-8010994336) verified the common GATT transport (`8D11/8D22`), protocol v1, in Home Assistant 2026.12.3. Readback and the front display confirmed power in both directions with auto standby set to Never, raw volume 0–100, mute, Optical/Bluetooth/AUX/USB and Movie/Music/Voice/Sport/Night/Game. The A30 has no ARC input. Custom EQ (`07`) and Style (`08`) mode writes timed out. Curve, X-Upmix and auto standby queries received no reply.
+
+The model GET can return an app nickname. On common v1, the U2501 serial prefix can identify a renamed A30 even when the advertisement contains only an address. A different known product in the model, advertisement or serial prefix conflicts with an A30 identity and blocks writes, including direct calls. Unknown input notifications clear the decoded input while preserving the raw value.
+
 ## Aura A40 V56 read-only evidence (issue #5)
 
 A reporter's diagnostic confirms model `Aura A40`, firmware `V56`, protocol v1, common `8D11/8D22` transport, a valid heartbeat and state GET replies for power, mute, volume, source, sound mode, brightness, screen timeout and prompt sound. Its captured state was on, volume 13, Optical (INFO `01:06=01`) and Music (INFO `01:08=02`).

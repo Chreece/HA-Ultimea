@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.24b1
+
+### Aura A30 controls (U2501, firmware V49)
+
+- Control power while the soundbar is reachable over Bluetooth, adjust volume from 0 to 100 and toggle mute. Lower configured volume limits are preserved.
+- Select Optical, Bluetooth, AUX or USB and switch between Movie, Music, Voice, Sport, Night and Game.
+- Renamed A30s can be recognized by the U2501 serial prefix. If known model, Bluetooth or serial identities disagree about an A30, controls stay read-only until a consistent identity refresh.
+- Writes require V49, protocol v1 and the common Bluetooth transport. Custom EQ, Style, X-Upmix and auto standby remain disabled. Power-on was tested with auto standby set to Never.
+
+Many thanks to @jbouganim for [PR #71](https://github.com/Chreece/HA-Ultimea/pull/71), the regression tests and the careful hardware checks against both Home Assistant and the soundbar display.
+
 ## 2026.12.23
 
 Stable release incorporating the November–December beta series since 2026.10.10.2. Existing entities and configuration entries are retained; no re-pairing is required. The underlying control logic is unchanged from 2026.12.21b6.
