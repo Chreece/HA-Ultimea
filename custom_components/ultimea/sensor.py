@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
@@ -14,6 +14,7 @@ from .entity import UltimeaEntity
 from .eq_style import identify_style_preset
 from .protocol import EQ_FREQUENCIES_HZ, EQ_STYLE_PROFILE
 from .profiles import profile_for_model, source_name_for_model
+from .select import SELECTS, UltimeaSelectDescription
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
@@ -22,11 +23,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     if runtime.device.supports(Feature.STYLE):
         entities.extend(UltimeaStyleBand(runtime.device, i, hz) for i, hz in enumerate(EQ_FREQUENCIES_HZ))
     # Give models with read-only evidence visible status sensors.
-    if profile_for_model(runtime.device.identity.model).observed_state_sensors:
+    profile = profile_for_model(runtime.device.identity.model)
+    if profile.observed_state_sensors:
         entities.extend(
             UltimeaObservedStateSensor(runtime.device, feature)
             for feature in (Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE)
             if runtime.device.supports(feature)
+        )
+    if profile.observed_settings:
+        entities.extend(
+            UltimeaObservedSetting(runtime.device, setting)
+            for setting in SELECTS
+            if setting.feature in profile.confirmed_read_features
+            and runtime.device.supports(setting.feature)
+            and not runtime.device.control_feature_available(setting.feature)
         )
     async_add_entities(entities)
 
@@ -58,7 +68,7 @@ class UltimeaCapabilitiesSensor(UltimeaEntity, SensorEntity):
             "model_profile": profile_for_model(self.device.identity.model).key,
         }
         attrs.update(self.device.control_policy_diagnostics())
-        if profile_for_model(self.device.identity.model).unknown_volume_max:
+        if profile_for_model(self.device.identity.model).control.volume_trial_range is not None:
             attrs["experimental_volume_step_available"] = self.device.live_volume_step_available
         for index, value in enumerate(raw):
             if index >= len(ABILITY_FIELD_NAMES):
@@ -70,6 +80,23 @@ class UltimeaCapabilitiesSensor(UltimeaEntity, SensorEntity):
         if self.device.transport:
             attrs["ble_transport"] = self.device.transport
         return attrs
+
+
+class UltimeaObservedSetting(UltimeaEntity, SensorEntity):
+    """Reuse the existing option names and getters without offering a setter."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+
+    def __init__(self, device, setting: UltimeaSelectDescription) -> None:
+        super().__init__(device)
+        self._get_value = setting.getter
+        self._attr_options = setting.options
+        self._attr_translation_key = setting.translation_key
+        self._attr_unique_id = f"{device.identity.serial or device.address}_observed_{setting.key}"
+
+    @property
+    def native_value(self) -> str | None:
+        return self._get_value(self.device)
 
 
 class UltimeaObservedStateSensor(UltimeaEntity, SensorEntity):
@@ -85,6 +112,11 @@ class UltimeaObservedStateSensor(UltimeaEntity, SensorEntity):
         super().__init__(device)
         self._feature = feature
         self._attr_translation_key, self._attr_icon = self._OBSERVED[feature]
+        if profile_for_model(device.identity.model).raw_source_and_mode:
+            if feature is Feature.SOURCE:
+                self._attr_translation_key = "observed_input_code"
+            elif feature is Feature.SOUND_MODE:
+                self._attr_translation_key = "observed_mode_code"
         self._attr_unique_id = (
             f"{device.identity.serial or device.address}_observed_{feature.value}"
         )
@@ -93,7 +125,7 @@ class UltimeaObservedStateSensor(UltimeaEntity, SensorEntity):
             and profile_for_model(device.identity.model).observed_volume_percentage
         ):
             # Only A40 V56 has a documented 100-level volume system here.
-            # A60 Pro's raw value must not imply an unverified percentage.
+            # A60 Pro and R3T report raw levels with no confirmed maximum.
             self._attr_native_unit_of_measurement = "%"
 
     @property
@@ -108,6 +140,10 @@ class UltimeaObservedStateSensor(UltimeaEntity, SensorEntity):
     def native_value(self) -> int | str | None:
         if self._feature is Feature.VOLUME:
             return self.device.state.raw_volume
+        if profile_for_model(self.device.identity.model).raw_source_and_mode:
+            state = self.device.state
+            raw = state.raw_source if self._feature is Feature.SOURCE else state.raw_sound_mode
+            return f"0x{raw:02X}" if raw is not None else None
         if self._feature is Feature.SOURCE:
             source = self.device.state.source
             return (

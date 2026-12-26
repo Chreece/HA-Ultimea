@@ -214,6 +214,12 @@ is retained as undocumented and has no entity/control mapping. The sanitized
 regression fixture is `tests/fixtures/poseidon_m60_diagnostic.json`; it has no
 device address, identifier or serial number.
 
+## Poseidon R3T V35 ([issue #72](https://github.com/Chreece/HA-Ultimea/issues/72))
+
+@Xmarv1 reported firmware V35, protocol v1 and a successful heartbeat on the common `8D11/8D22` transport using 2026.12.24b1. The [sanitized fixture](../tests/fixtures/poseidon_r3t_v35_diagnostic.json) retains the 37 ability bytes, standby options and observed state. Power was on, mute was off and raw volume was 6. The shared decoder reported medium brightness, 30-second screen timeout, medium prompt sound and 15-minute standby.
+
+The previous generic decoder labelled input `00` as eARC and mode `03` as Voice. The capability block indicates ARC support and no eARC, and the reporter supplied no matching app labels. The R3T profile therefore shows the input and mode bytes directly for both reads and notifications. The advertised maximum field of 100 still needs a display or app cross-check. The diagnostic provides no control writes or acknowledgements. All setters remain disabled.
+
 ## Aura A30 U2501 V49 ([PR #71](https://github.com/Chreece/HA-Ultimea/pull/71))
 
 [@jbouganim](https://github.com/Chreece/HA-Ultimea/pull/71#issuecomment-8010994336) verified the common GATT transport (`8D11/8D22`), protocol v1, in Home Assistant 2026.12.3. Readback and the front display confirmed power in both directions with auto standby set to Never, raw volume 0–100, mute, Optical/Bluetooth/AUX/USB and Movie/Music/Voice/Sport/Night/Game. The A30 has no ARC input. Custom EQ (`07`) and Style (`08`) mode writes timed out. Curve, X-Upmix and auto standby queries received no reply.

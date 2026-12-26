@@ -75,6 +75,7 @@ APK_CAPABILITY_VOCABULARY = frozenset(
     }
 )
 
+POSEIDON_R3T_MODEL = "Poseidon R3T"
 POSEIDON_D50_MODEL = "Poseidon D50"
 POSEIDON_D80_MODEL = "Poseidon D80"
 POSEIDON_M100_MODEL = "Poseidon M100"
@@ -353,6 +354,8 @@ class UltimeaModelProfile:
     source_ack_timeout: float = 2.0
     default_volume_max: int = DEFAULT_VOLUME_MAX
     observed_state_sensors: bool = False
+    observed_settings: bool = False
+    raw_source_and_mode: bool = False
     poll_observed_state: bool = False
     xupmix_ack_echo: bool = False
     power_on_supported: bool = True
@@ -428,6 +431,8 @@ class UltimeaModelProfile:
 
     def encode_sound_mode(self, mode: SoundMode) -> int | None:
         """Return the profile's explicitly mapped sound-mode wire value."""
+        if self.raw_source_and_mode:
+            return None
         if self.sound_mode_values:
             return self.sound_mode_values.get(mode)
         if self.sound_mode_read_values:
@@ -436,6 +441,8 @@ class UltimeaModelProfile:
 
     def decode_sound_mode(self, value: int) -> SoundMode | None:
         """Decode a sound-mode value without assuming D80 custom IDs."""
+        if self.raw_source_and_mode:
+            return None
         if self.sound_mode_read_values:
             return self.sound_mode_read_values.get(value)
         values = self.sound_mode_values or SOUND_MODE_TO_VALUE
@@ -542,6 +549,23 @@ M60_PROFILE = UltimeaModelProfile(
 )
 APK_COMMON_PROFILE = UltimeaModelProfile(
     key="apk_common", verified=False, apk_embedded=True
+)
+# Issue #72, V35. The generic profile assigned input and mode labels
+# without a matching app observation. Preserve the bytes until confirmed.
+R3T_PROFILE = UltimeaModelProfile(
+    key="poseidon_r3t",
+    verified=False,
+    observed_state_sensors=True,
+    observed_settings=True,
+    raw_source_and_mode=True,
+    unknown_volume_max=True,
+    power_on_supported=False,
+    power_off_disconnect_fallback=False,
+    confirmed_read_features=frozenset({
+        Feature.POWER, Feature.MUTE, Feature.VOLUME, Feature.SOURCE,
+        Feature.SOUND_MODE, Feature.BRIGHTNESS, Feature.SCREEN_TIMEOUT,
+        Feature.PROMPT_SOUND, Feature.AUTO_STANDBY,
+    }),
 )
 A40_PROFILE = UltimeaModelProfile(
     key="aura_a40",
@@ -789,6 +813,7 @@ MODEL_PROFILES = {
     VERIFIED_MODEL.casefold(): D80_BOOM_PROFILE,
     POSEIDON_D80_MODEL.casefold(): D80_PROFILE,
     POSEIDON_D50_MODEL.casefold(): D50_PROFILE,
+    POSEIDON_R3T_MODEL.casefold(): R3T_PROFILE,
     POSEIDON_M100_MODEL.casefold(): M100_PROFILE,
     POSEIDON_D70_MODEL.casefold(): D70_PROFILE,
     POSEIDON_M60_MODEL.casefold(): M60_PROFILE,
@@ -876,6 +901,8 @@ def decode_source_value(
 ) -> Source | None:
     """Decode source values without mixing CONTROL and INFO enums."""
     profile = profile_for_model(model)
+    if profile.raw_source_and_mode:
+        return None
     if info:
         # Explicit model read enums override generic mappings. In particular,
         # never mislabel unsupported HDMI/ARC values on the Aura A40.
@@ -924,7 +951,7 @@ def sound_modes_for_model(model: str | None) -> tuple[SoundMode, ...]:
     profile = profile_for_model(model)
     if profile.sound_mode_values:
         return tuple(profile.sound_mode_values)
-    if profile.sound_mode_read_values:
+    if profile.raw_source_and_mode or profile.sound_mode_read_values:
         return ()
     return tuple(mode for mode in SOUND_MODE_TO_VALUE if mode not in (SoundMode.CUSTOM, SoundMode.STYLE))
 

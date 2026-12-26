@@ -652,7 +652,7 @@ class UltimeaDevice(AdvancedAudioMixin, BaseUltimeaDevice):
                     self.state.bluetooth_playing = frame.data[1] == 1
                     return True
                 return False
-        if self.model_profile.source_push_values:
+        if self.model_profile.source_push_values or self.model_profile.raw_source_and_mode:
             if frame.command == CMD_SOURCE and len(frame.data) == 1:
                 self.state.raw_source = frame.data[0]
                 self.state.source = decode_source_value(self.identity.model, frame.data[0], info=False)

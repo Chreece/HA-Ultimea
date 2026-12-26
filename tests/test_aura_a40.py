@@ -98,7 +98,8 @@ def test_runtime_diagnostics_and_sensor_guards_present():
     diagnostics = (INTEGRATION / "diagnostics.py").read_text(encoding="utf-8")
     assert "decode_source_value(self.identity.model, data[0], info=True)" in runtime
     assert "INFO_VALUE_TO_SOURCE.get(data[0])" not in runtime
-    assert "profile_for_model(runtime.device.identity.model).observed_state_sensors" in sensor
+    assert "profile = profile_for_model(runtime.device.identity.model)" in sensor
+    assert "if profile.observed_state_sensors:" in sensor
     assert profiles.profile_for_model("Aura A40").observed_state_sensors
     for key in ("observed_volume", "observed_source", "observed_sound_mode"):
         assert key in sensor

@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.26b1
+
+### Poseidon R3T read-only support
+
+- Existing R3T entries now use a dedicated profile. Restart Home Assistant after updating. No re-pairing is needed.
+- Check power on the media player and see mute, raw volume, input and sound mode codes, display brightness, screen timeout, prompt sound and automatic standby in read-only sensors.
+- Input and mode codes are shown in hexadecimal. The generic profile previously interpreted `0x00` and `0x03` as eARC and Voice. Those labels and the volume range still need confirmation from the soundbar.
+- Controls remain disabled pending labelled app captures. The new profile was tested with simulated Bluetooth traffic based on a V35 diagnostic. A physical beta test is still welcome.
+
+Many thanks to @Xmarv1 for providing the [R3T diagnostic in #72](https://github.com/Chreece/HA-Ultimea/issues/72). If you own this model, [our capture guide](https://github.com/Chreece/HA-Ultimea/blob/master/docs/BLE_CAPTURE.md) explains how to contribute a short, privacy-reviewed report.
+
 ## 2026.12.24b1
 
 ### Aura A30 controls (U2501, firmware V49)
