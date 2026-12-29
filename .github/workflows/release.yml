@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   release:
@@ -45,6 +46,35 @@ jobs:
           )
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Release version: $VERSION"
+
+      - name: Confirm exact-commit Tests and Validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
+        shell: bash
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            exit 0
+          fi
+          # Reuse the push checks; never trigger a second validation suite.
+          for workflow in tests.yml validate.yml; do
+            for attempt in $(seq 1 96); do
+              result=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$TARGET_SHA&event=push" \
+                --jq '.workflow_runs[0] | if .status == "completed" then .conclusion else "pending" end')
+              if [[ "$result" == "success" ]]; then
+                break
+              elif [[ "$result" != "pending" ]]; then
+                echo "$workflow did not pass: $result"
+                exit 1
+              fi
+              if [[ "$attempt" == 96 ]]; then
+                echo "Timed out waiting for $workflow on $TARGET_SHA"
+                exit 1
+              fi
+              sleep 5
+            done
+          done
 
       - name: Build release notes
         shell: bash

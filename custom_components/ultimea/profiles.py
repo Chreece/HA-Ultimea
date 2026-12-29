@@ -374,6 +374,9 @@ class UltimeaModelProfile:
     raw_volume_ceiling: int | None = None
     enforce_raw_volume_ceiling: bool = False
     unknown_volume_max: bool = False
+    # Model-confirmed display scale, distinct from a user-configured ceiling.
+    # Only use when the exact control identity is matched.
+    volume_display_max: int | None = None
     display_off: bool = False
     standby_values: Mapping[int, int] = field(default_factory=dict)
     tone_reads_awake_only: bool = False
@@ -563,11 +566,10 @@ R3T_FEATURES = frozenset({Feature.VOLUME, Feature.MUTE, Feature.SOURCE, Feature.
 R3T_SOURCES = {source: D70_SOURCE_CONTROL_VALUES[source] for source in (
     Source.EARC, Source.OPTICAL, Source.BLUETOOTH, Source.USB,
 )}
-R3T_VOLUME_TRIAL_MIN = 9
-R3T_VOLUME_TRIAL_MAX = 14
+R3T_VOLUME_MAX = 100  # V35 ability field and owner report in issue #72
 R3T_PROFILE = UltimeaModelProfile(
     key="poseidon_r3t",
-    verified=False,  # Official-app trace, not yet tested from HA.
+    verified=False,  # Partial HA confirmation; not every feature/label tested.
     model_number="UC003",
     verified_features=R3T_FEATURES,
     wire_features={f: D80_WIRE_FEATURES[f] for f in R3T_FEATURES},
@@ -583,19 +585,21 @@ R3T_PROFILE = UltimeaModelProfile(
         transport=TRANSPORT_COMMON, required_abilities=R3T_ABILITIES,
         relative_volume_only=True,
         values={
-            Feature.VOLUME: frozenset(range(R3T_VOLUME_TRIAL_MIN, R3T_VOLUME_TRIAL_MAX + 1)),
+            Feature.VOLUME: frozenset(range(R3T_VOLUME_MAX + 1)),
             Feature.MUTE: frozenset({0, 1}),
             Feature.SOURCE: frozenset(R3T_SOURCES.values()),
             Feature.SOUND_MODE: frozenset(STANDARD_MODES.values()),
         },
-        volume_trial_range=(R3T_VOLUME_TRIAL_MIN, R3T_VOLUME_TRIAL_MAX),
-        volume_increase_ceiling=R3T_VOLUME_TRIAL_MAX,
+        volume_trial_range=(0, R3T_VOLUME_MAX),
+        volume_increase_ceiling=R3T_VOLUME_MAX,
     ),
     source_ack_timeout=3.0,
     observed_state_sensors=True,
     observed_settings=True,
     observed_raw_codes=True,  # Preserve existing diagnostic sensor IDs/labels.
-    unknown_volume_max=True,
+    raw_volume_ceiling=R3T_VOLUME_MAX,
+    default_volume_max=R3T_VOLUME_MAX,
+    volume_display_max=R3T_VOLUME_MAX,
     power_on_supported=False,
     power_off_disconnect_fallback=False,
     confirmed_read_features=frozenset({

@@ -233,7 +233,13 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
     @property
     def volume_level(self) -> float | None:
         raw = self.device.state.raw_volume
-        if profile_for_model(self.device.identity.model).unknown_volume_max and self._configured_volume_max is None:
+        profile = self.device.model_profile
+        if profile.volume_display_max is not None:
+            if (not self.device.control_feature_available(Feature.VOLUME)
+                    or raw is None or not 0 <= raw <= profile.volume_display_max):
+                return None
+            return raw / profile.volume_display_max
+        if profile.unknown_volume_max and self._configured_volume_max is None:
             # The maximum is not known. Preserve the observed raw volume
             # sensor rather than implying it is a measured percentage.
             return None

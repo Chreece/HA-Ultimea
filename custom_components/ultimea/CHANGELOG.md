@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.29
+
+Stable release incorporating 2026.12.24b1, 2026.12.26b1 and 2026.12.29b1. Keep existing config entries; restart Home Assistant after updating.
+
+- **Aura A30 U2501 / V49:** promote the hardware-tested power controls while BLE reachable, volume 0–100, mute, four inputs and six standard sound modes. Preserve configured lower limits and the conflicting-identity write guard. Custom EQ, Style and unsupported settings stay disabled.
+- **Poseidon R3T UC003 / V35:** the owner [reports working volume, input switching and sound modes](https://github.com/Chreece/HA-Ultimea/issues/72#issuecomment-8188456860) in response to the beta invitation, and maximum 100, matching the capability block. Expand live one-step volume targets to 0–100 rather than the capture's 9–14. Keep a smaller configured increase cap, allow decreases above that cap, and report actual volume relative to the 100 scale. Reject impossible current values. Absolute percentage writes, power and advanced EQ/settings remain disabled. Mute is capture-backed but was not explicitly confirmed by the latest report; individual input/mode labels and expanded volume bounds are not exhaustively hardware-tested.
+- Keep existing raw diagnostic entities, model/firmware/protocol/ability checks, fresh read and same-session exact acknowledgements. Never send new volume commands merely because of an upgrade, or retry ambiguous writes. Retired Bluetooth subscriptions cannot satisfy new transactions.
+- The full regression suite includes captured frames and separately identified simulated scale/cap and malformed-read tests. Stable publication waits for both Tests and Validate on the exact commit, without running a duplicate suite.
+
+Many thanks to @jbouganim for the [A30 implementation and hardware tests](https://github.com/Chreece/HA-Ultimea/pull/71), and @Xmarv1 for the [R3T capture](https://github.com/Chreece/HA-Ultimea/issues/72#issuecomment-8184415271) and hardware feedback.
+
 ## 2026.12.29b1
 
 ### Poseidon R3T controls (UC003, V35)

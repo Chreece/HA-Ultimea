@@ -528,6 +528,7 @@ class UltimeaDevice(AdvancedAudioMixin, BaseUltimeaDevice):
             return {
                 "experimental_volume_step_range": list(profile.control.volume_trial_range),
                 "experimental_volume_increase_ceiling": profile.control.volume_increase_ceiling,
+                "reported_volume_scale_max": profile.volume_display_max,
             }
         if profile.control.strategy is ControlStrategy.GUARDED_ECHO and profile.raw_volume_ceiling is not None:
             return {"experimental_volume_write_ceiling": profile.raw_volume_ceiling}

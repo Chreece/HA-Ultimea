@@ -125,7 +125,7 @@ class UltimeaObservedStateSensor(UltimeaEntity, SensorEntity):
             and profile_for_model(device.identity.model).observed_volume_percentage
         ):
             # Only A40 V56 has a documented 100-level volume system here.
-            # A60 Pro and R3T report raw levels with no confirmed maximum.
+            # A60 Pro and R3T retain raw diagnostic levels (and entity units).
             self._attr_native_unit_of_measurement = "%"
 
     @property

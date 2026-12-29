@@ -48,7 +48,8 @@ def test_upgrade_from_generic_keeps_readings_and_exposes_only_captured_controls(
     assert attrs["readable_features"] == REPORT["readable_features"]
     assert attrs["raw_ability_flags"] == REPORT["raw_ability_flags"]
     assert attrs["experimental_volume_step_available"] is True
-    assert attrs["experimental_volume_step_range"] == [9, 14]
+    assert attrs["experimental_volume_step_range"] == [0, 100]
+    assert attrs["reported_volume_scale_max"] == 100
     assert not peer.trace
 
 
@@ -88,7 +89,7 @@ def test_observed_entities_and_settings(code):
         assert binary[0].is_on is False
         player = code.media_player.UltimeaMediaPlayer(dev, None)
         assert player.state == "on"
-        assert (player.source, player.sound_mode, player.volume_level) == ("ARC", "Voice", None)
+        assert (player.source, player.sound_mode, player.volume_level) == ("ARC", "Voice", 0.06)
         peer.rx(c.GROUP_CONTROL, c.CMD_SOURCE, bytes([5]))
         peer.rx(c.GROUP_CONTROL, c.CMD_SOUND_MODE, bytes([8]))
         peer.rx(c.GROUP_CONTROL, c.CMD_MUTE, bytes([0]))
@@ -177,13 +178,16 @@ def test_r3t_exact_capture_matches_profile_and_all_checksums(code):
         by_feature[feature].add(tx[5])
         assert code.protocol.build_command(tx[3], tx[4], tx[5:-1]) == tx
         assert sum(raw[3:] == tx[3:] for _, raw in replies) == 1
-    assert by_feature == {f: set(v) for f, v in p.R3T_PROFILE.control.values.items()}
+    assert by_feature[c.Feature.VOLUME] == set(range(9, 15))
+    assert p.R3T_PROFILE.control.values[c.Feature.VOLUME] == frozenset(range(101))
+    for feature in by_feature.keys() - {c.Feature.VOLUME}:
+        assert by_feature[feature] == set(p.R3T_PROFILE.control.values[feature])
     arc = code.protocol.build_command(2, 2, b"\x00")
     delays = TRANSACTIONS[arc]
     assert len(delays) == 3 and delays[-1][0] == pytest.approx(1.121)
 
 
-def r3t_replay(code, *, raw=9, existing=None):
+def r3t_replay(code, *, raw=9, existing=None, synthetic_volume=False):
     dev, peer = existing if existing is not None else r3t(code)
     state = {1:b"\x01\x00", 2:MODEL.encode(), 5:b"\x23\x00", 6:b"\x00",
              7:bytes([raw]), 8:b"\x01", 13:b"\x01", 14:b"\x01"}
@@ -200,12 +204,16 @@ def r3t_replay(code, *, raw=9, existing=None):
         elif group == 2:
             packet = bytes(packet)
             peer.trace.append((group, cmd, packet[5:-1]))
-            assert packet in TRANSACTIONS, f"uncaptured SET: {packet.hex()}"
+            assert packet in TRANSACTIONS or (synthetic_volume and cmd == 3), f"uncaptured SET: {packet.hex()}"
             if live["wrong_first"]:
                 peer.rx(group, cmd, b"\xff")
             if not live["echo"]:
                 return
-            for delay, rx in TRANSACTIONS[packet]:
+            replies = TRANSACTIONS.get(packet)
+            if replies is None:
+                # Simulated echo only; not a new physical capture.
+                replies = [(0, b"\xbb" + packet[1:])]
+            for delay, rx in replies:
                 if live["delay"] and rx[3:] == packet[3:]:
                     await asyncio.sleep(delay)
                 dev._notification(None, bytearray(rx))
@@ -221,7 +229,7 @@ def r3t_replay(code, *, raw=9, existing=None):
 def test_r3t_media_player_replays_all_captured_controls(code):
     async def run():
         dev, peer, state, live = r3t_replay(code)
-        player = code.media_player.UltimeaMediaPlayer(dev, None)
+        player = code.media_player.UltimeaMediaPlayer(dev, 14)
         for _ in range(5):
             await player.async_volume_up()
         assert dev.state.raw_volume == 14
@@ -245,7 +253,7 @@ def test_r3t_media_player_replays_all_captured_controls(code):
         sets = [(g, c, data) for g,c,data in peer.trace if g == 2]
         assert len(sets) == 22
         assert set(c for g,c,data in sets) == {2,3,4,10}
-        assert player.volume_level is None
+        assert player.volume_level == 0.09
         before = list(peer.trace)
         with pytest.raises(code.device.UltimeaCommandError, match="Absolute volume"):
             await dev.async_set_volume(10)
@@ -324,8 +332,6 @@ def test_r3t_trial_volume_and_unsupported_writes(code):
     async def run():
         dev, peer, _, _ = r3t_replay(code, raw=9)
         c = code.const
-        with pytest.raises(code.device.UltimeaCommandError, match="trial range"):
-            await dev.async_adjust_verified_volume(-1, 100)
         for method, value in (
             (dev.async_set_power, True), (dev.async_set_power, False),
             (dev.async_set_brightness, c.Brightness.MEDIUM),
@@ -377,3 +383,46 @@ def test_r3t_wrong_value_before_correct_echo_and_lower_limit(code):
         assert state[7] == b"\x0a"
         assert [(g,c,d) for g,c,d in peer.trace if g == 2] == [(2,2,b"\x02")]
     asyncio.run(run())
+
+@pytest.mark.parametrize("configured,start,delta,expected", [
+    (None, 6, 1, 7), (None, 7, -1, 6),
+    (20, 19, 1, 20), (20, 20, 1, None), (20, 24, 1, None),
+    (20, 24, -1, 23), (255, 99, 1, 100), (255, 100, 1, None),
+    (None, 0, -1, None), (None, 1, -1, 0),
+])
+def test_r3t_simulated_steps_with_reported_scale_and_cap(code, configured, start, delta, expected):
+    async def run():
+        dev, peer, state, _ = r3t_replay(code, raw=start, synthetic_volume=True)
+        player = code.media_player.UltimeaMediaPlayer(dev, configured)
+        await (player.async_volume_up() if delta == 1 else player.async_volume_down())
+        assert player.volume_level == (start if expected is None else expected) / 100
+        assert [(g,c,d) for g,c,d in peer.trace if g == 2] == (
+            [] if expected is None else [(2,3,bytes([expected]))]
+        )
+        assert state[7] == bytes([start if expected is None else expected])
+        assert player._volume_max == min(configured or 100, 100)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("raw", [b"\x65", b"\xff", b"\x01\x00", b""])
+def test_r3t_invalid_current_volume_never_writes(code, raw):
+    async def run():
+        dev, peer, state, _ = r3t_replay(code, synthetic_volume=True)
+        state[7] = raw
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev.async_adjust_verified_volume(-1, 255)
+        assert not any(g == 2 for g,_,_ in peer.trace)
+    asyncio.run(run())
+
+
+def test_r3t_display_scale_is_not_configured_cap_or_other_firmware(code):
+    dev, peer = r3t(code)
+    player = code.media_player.UltimeaMediaPlayer(dev, 20)
+    dev.state.raw_volume = 10
+    assert player.volume_level == 0.1
+    dev.state.raw_volume = 101
+    assert player.volume_level is None
+    dev.state.raw_volume = 10
+    dev.identity.firmware = "V36"
+    assert player.volume_level is None
+    assert not peer.trace

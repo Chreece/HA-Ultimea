@@ -113,6 +113,9 @@ class GuardedEchoAdapter:
                     if len(raw) != 1:
                         raise UltimeaCommandError("Current volume is unknown")
                     current_volume = raw[0]
+                    if (model.volume_display_max is not None
+                            and not 0 <= current_volume <= model.volume_display_max):
+                        raise UltimeaCommandError("Current volume is outside the confirmed device scale")
                     target = current_volume + delta
                     if policy.volume_increase_ceiling is not None:
                         maximum = min(maximum, policy.volume_increase_ceiling)
