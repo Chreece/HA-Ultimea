@@ -318,6 +318,8 @@ class ControlPolicy:
     values: Mapping[Feature, frozenset[int]] = field(default_factory=dict)
     live_wire: Mapping[Feature, FeatureWireSpec] = field(default_factory=dict)
     wake_abilities: bytes | None = None
+    required_abilities: bytes | None = None
+    relative_volume_only: bool = False
     volume_trial_range: tuple[int, int] | None = None
     volume_increase_ceiling: int | None = None
 
@@ -356,6 +358,7 @@ class UltimeaModelProfile:
     observed_state_sensors: bool = False
     observed_settings: bool = False
     raw_source_and_mode: bool = False
+    observed_raw_codes: bool = False
     poll_observed_state: bool = False
     xupmix_ack_echo: bool = False
     power_on_supported: bool = True
@@ -550,14 +553,48 @@ M60_PROFILE = UltimeaModelProfile(
 APK_COMMON_PROFILE = UltimeaModelProfile(
     key="apk_common", verified=False, apk_embedded=True
 )
-# Issue #72, V35. The generic profile assigned input and mode labels
-# without a matching app observation. Preserve the bytes until confirmed.
+# Issue #72: V35/common-v1 official-app capture. All four input and six
+# standard mode values have exact SET echoes. ARC/Movie labels were reported;
+# other labels use the shared app enums provisionally for the beta.
+R3T_ABILITIES = bytes.fromhex(
+    "00010000010001000100000001000001000101010000000100000100640000000000000000"
+)
+R3T_FEATURES = frozenset({Feature.VOLUME, Feature.MUTE, Feature.SOURCE, Feature.SOUND_MODE})
+R3T_SOURCES = {source: D70_SOURCE_CONTROL_VALUES[source] for source in (
+    Source.EARC, Source.OPTICAL, Source.BLUETOOTH, Source.USB,
+)}
+R3T_VOLUME_TRIAL_MIN = 9
+R3T_VOLUME_TRIAL_MAX = 14
 R3T_PROFILE = UltimeaModelProfile(
     key="poseidon_r3t",
-    verified=False,
+    verified=False,  # Official-app trace, not yet tested from HA.
+    model_number="UC003",
+    verified_features=R3T_FEATURES,
+    wire_features={f: D80_WIRE_FEATURES[f] for f in R3T_FEATURES},
+    source_control_values=R3T_SOURCES,
+    source_info_values={v: s for s, v in R3T_SOURCES.items()},
+    source_push_values={v: s for s, v in R3T_SOURCES.items()},
+    source_names={Source.EARC: "ARC"},
+    sound_mode_values=STANDARD_MODES,
+    sound_mode_read_values={v: m for m, v in STANDARD_MODES.items()},
+    control=ControlPolicy(
+        strategy=ControlStrategy.GUARDED_ECHO,
+        firmware="V35", firmware_reply=b"\x23\x00", protocol_version=1,
+        transport=TRANSPORT_COMMON, required_abilities=R3T_ABILITIES,
+        relative_volume_only=True,
+        values={
+            Feature.VOLUME: frozenset(range(R3T_VOLUME_TRIAL_MIN, R3T_VOLUME_TRIAL_MAX + 1)),
+            Feature.MUTE: frozenset({0, 1}),
+            Feature.SOURCE: frozenset(R3T_SOURCES.values()),
+            Feature.SOUND_MODE: frozenset(STANDARD_MODES.values()),
+        },
+        volume_trial_range=(R3T_VOLUME_TRIAL_MIN, R3T_VOLUME_TRIAL_MAX),
+        volume_increase_ceiling=R3T_VOLUME_TRIAL_MAX,
+    ),
+    source_ack_timeout=3.0,
     observed_state_sensors=True,
     observed_settings=True,
-    raw_source_and_mode=True,
+    observed_raw_codes=True,  # Preserve existing diagnostic sensor IDs/labels.
     unknown_volume_max=True,
     power_on_supported=False,
     power_off_disconnect_fallback=False,
@@ -871,7 +908,7 @@ def resolve_reported_model(
     identities = {reported, advertised} & _KNOWN_MODELS
     if product := _MODELS_BY_PRODUCT_CODE.get(prefix):
         identities.add(product)
-    if AURA_A30_MODEL.casefold() in identities and len(identities) > 1:
+    if identities & {AURA_A30_MODEL.casefold(), POSEIDON_R3T_MODEL.casefold()} and len(identities) > 1:
         return model + IDENTITY_CONFLICT_SUFFIX
 
     if transport != TRANSPORT_COMMON or protocol_version != 1:

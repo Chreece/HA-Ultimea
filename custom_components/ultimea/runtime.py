@@ -77,6 +77,7 @@ class UltimeaDevice(AdvancedAudioMixin, BaseUltimeaDevice):
         self._live_control_lock = asyncio.Lock()
         self._x40_control_lock = self._live_control_lock
         self._guarded_control_lock = asyncio.Lock()
+        self._guarded_unconfirmed_generation: int | None = None
         self._apollo_control_lock = self._guarded_control_lock
         self._profile_reply_expected: int | None = None
         self._runtime_ready = False
@@ -408,6 +409,8 @@ class UltimeaDevice(AdvancedAudioMixin, BaseUltimeaDevice):
         await super().async_set_power(enabled)
 
     async def async_set_volume(self, raw_volume: int) -> None:
+        if self.model_profile.control.relative_volume_only:
+            raise UltimeaCommandError("Absolute volume is not verified; use one-step adjustment")
         if (self.model_profile.enforce_raw_volume_ceiling
                 and not 0 <= raw_volume <= self.model_profile.raw_volume_ceiling):
             raise UltimeaCommandError(
@@ -514,10 +517,18 @@ class UltimeaDevice(AdvancedAudioMixin, BaseUltimeaDevice):
             self.identity.firmware, self.identity.protocol_version, self.transport, feature
         ):
             return False
+        required = self.model_profile.control.required_abilities
+        if required is not None and tuple(required) != tuple(self.capabilities.raw_ability_flags):
+            return False
         return can_write_feature(self.identity.model, feature, self.capabilities.features)
 
     def control_policy_diagnostics(self) -> dict:
         profile = self.model_profile
+        if profile.control.relative_volume_only:
+            return {
+                "experimental_volume_step_range": list(profile.control.volume_trial_range),
+                "experimental_volume_increase_ceiling": profile.control.volume_increase_ceiling,
+            }
         if profile.control.strategy is ControlStrategy.GUARDED_ECHO and profile.raw_volume_ceiling is not None:
             return {"experimental_volume_write_ceiling": profile.raw_volume_ceiling}
         if profile.control.strategy is ControlStrategy.LIVE_READBACK:
@@ -596,6 +607,8 @@ class UltimeaDevice(AdvancedAudioMixin, BaseUltimeaDevice):
 
     @property
     def live_volume_step_available(self) -> bool:
+        if self.model_profile.control.relative_volume_only:
+            return self.control_feature_available(Feature.VOLUME)
         return self.live_control_available(Feature.VOLUME)
 
     x40_volume_step_available = live_volume_step_available

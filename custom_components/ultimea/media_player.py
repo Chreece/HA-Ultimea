@@ -150,6 +150,8 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
         return maximum
 
     def _can_write(self, feature: Feature) -> bool:
+        if feature is Feature.VOLUME and self.device.model_profile.control.relative_volume_only:
+            return False
         if profile_for_model(self.device.identity.model).control.strategy is ControlStrategy.LIVE_READBACK:
             # VOLUME is special: only relative steps, never VOLUME_SET.
             return feature is not Feature.VOLUME and self.device.live_control_available(feature)

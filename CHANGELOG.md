@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.29b1
+
+### Poseidon R3T controls (UC003, V35)
+
+- Capture-backed mute, four input codes, six standard sound-mode codes and one-step volume controls. The verified write targets are raw 9–14, not a confirmed maximum. Absolute percentage writes are unavailable.
+- ARC and Movie labels are reported; the remaining input/mode labels follow the common app enums and await device confirmation. Existing raw diagnostic entities and config entries are retained.
+- Control writes require the exact V35, common-v1 profile and freshly matched model and 37-byte capability block, awake state and same-session matching acknowledgement. Slow input replies and unrelated notifications are covered by replay; an unconfirmed write is not retried. Other firmware remains read-only.
+- No power, advanced EQ, display, prompt-sound or standby setters have been inferred from the trace. Mode changes can cause the soundbar itself to adjust volume; this is not overridden.
+
+Many thanks to @Xmarv1 for the [official-app capture and R3T diagnostics in #72](https://github.com/Chreece/HA-Ultimea/issues/72#issuecomment-8184415271). Replay tests verify all 20 captured writes and their responses; Home Assistant hardware confirmation remains outstanding.
+
 ## 2026.12.26b1
 
 ### Poseidon R3T read-only support

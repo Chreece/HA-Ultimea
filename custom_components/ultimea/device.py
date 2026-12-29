@@ -139,6 +139,7 @@ class UltimeaDevice:
         self._transport = preferred_transport
         self._write_uuid: str | None = None
         self._notify_uuid: str | None = None
+        self._notification_token: object | None = None
         self.last_heartbeat_success: str | None = None
         self.last_heartbeat_error: str | None = None
         self.heartbeat_attempts = 0
@@ -328,6 +329,7 @@ class UltimeaDevice:
         if client is not self._client:
             return
         self._client = None
+        self._notification_token = None
         self._cancel_delayed_disconnect()
         self._fail_pending_on_disconnect()
         if self.keep_connected and not self._stopping:
@@ -447,7 +449,16 @@ class UltimeaDevice:
             with suppress(Exception):
                 await client.stop_notify(self._notify_uuid)
         if self._notify_uuid != notify_uuid:
-            await client.start_notify(notify_uuid, self._notification)
+            token = object()
+            self._notification_token = token
+
+            def notify(sender: Any, payload: bytearray) -> None:
+                # A retired client or subscription may still deliver a queued
+                # notification; never let it resolve a new client's request.
+                if self._client is client and self._notification_token is token:
+                    self._notification(sender, payload)
+
+            await client.start_notify(notify_uuid, notify)
 
         self._transport = transport
         self._write_uuid = write_uuid
@@ -506,6 +517,7 @@ class UltimeaDevice:
         """Tear down the current client while holding the connection lock."""
         client = self._client
         self._client = None
+        self._notification_token = None
         self._fail_pending_on_disconnect()
         if not client:
             return

@@ -112,7 +112,7 @@ class UltimeaObservedStateSensor(UltimeaEntity, SensorEntity):
         super().__init__(device)
         self._feature = feature
         self._attr_translation_key, self._attr_icon = self._OBSERVED[feature]
-        if profile_for_model(device.identity.model).raw_source_and_mode:
+        if profile_for_model(device.identity.model).raw_source_and_mode or profile_for_model(device.identity.model).observed_raw_codes:
             if feature is Feature.SOURCE:
                 self._attr_translation_key = "observed_input_code"
             elif feature is Feature.SOUND_MODE:
@@ -140,7 +140,7 @@ class UltimeaObservedStateSensor(UltimeaEntity, SensorEntity):
     def native_value(self) -> int | str | None:
         if self._feature is Feature.VOLUME:
             return self.device.state.raw_volume
-        if profile_for_model(self.device.identity.model).raw_source_and_mode:
+        if profile_for_model(self.device.identity.model).raw_source_and_mode or profile_for_model(self.device.identity.model).observed_raw_codes:
             state = self.device.state
             raw = state.raw_source if self._feature is Feature.SOURCE else state.raw_sound_mode
             return f"0x{raw:02X}" if raw is not None else None

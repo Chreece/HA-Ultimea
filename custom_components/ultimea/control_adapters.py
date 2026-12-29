@@ -9,11 +9,11 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from .const import CAP_FETCH_ABILITIES, GROUP_CAPABILITIES, GROUP_CONTROL, GROUP_INFO, INFO_FIRMWARE, INFO_POWER, INFO_PROTOCOL, INFO_VOLUME, Feature
+from .const import CAP_FETCH_ABILITIES, GROUP_CAPABILITIES, GROUP_CONTROL, GROUP_INFO, INFO_FIRMWARE, INFO_MODEL, INFO_POWER, INFO_PROTOCOL, INFO_VOLUME, Feature
 from .device import UltimeaCommandError, UltimeaError
 from .eq_style import build_style_payload, parse_curve_profile
 from .profiles import ControlStrategy, profile_for_model
-from .protocol import EQ_CUSTOM_PROFILE, EQ_STYLE_PROFILE, EQ_FREQUENCIES_HZ, EQ_GAIN_STEP_TENTHS_DB, UltimeaFrame, build_command
+from .protocol import EQ_CUSTOM_PROFILE, EQ_STYLE_PROFILE, EQ_FREQUENCIES_HZ, EQ_GAIN_STEP_TENTHS_DB, UltimeaFrame, build_command, decode_ascii
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,18 +61,26 @@ class GuardedEchoAdapter:
         if (policy.strategy is not ControlStrategy.GUARDED_ECHO
                 or not self.control_feature_available(feature) or spec is None
                 or spec.write is None or (GROUP_CONTROL, command) != (spec.write.group, spec.write.command)
+                or (policy.relative_volume_only and feature is Feature.VOLUME and not relative)
                 or (not relative and not valid_value)):
-            raise UltimeaCommandError("Apollo V36 control or value is not verified")
+            raise UltimeaCommandError("Control or value is not verified for this profile")
         async with self._guarded_control_lock:
             with self._connection_activity():
                 await self.async_ensure_connected()
+                # A timed-out or cancelled R3T write may still emit a delayed
+                # echo. Retire that session before a subsequent explicit write;
+                # never replay the previous write automatically.
+                if (policy.required_abilities is not None
+                        and self._guarded_unconfirmed_generation == self._session_generation):
+                    await self.async_disconnect()
+                    await self.async_ensure_connected()
                 client = self._client
                 generation = self._session_generation
                 if (feature is Feature.EQUALIZER and not profile_select
                         and expected_custom_generation != generation):
                     raise UltimeaCommandError("Apollo Custom EQ Bluetooth session changed")
                 if await self.async_query(GROUP_INFO, INFO_PROTOCOL) != policy.protocol_version.to_bytes(2, "little"):
-                    raise UltimeaCommandError("Apollo control requires live protocol v1")
+                    raise UltimeaCommandError("Control requires the verified live protocol version")
                 if feature is Feature.POWER and data == b"\x01":
                     # The app performed protocol/abilities GETs before waking
                     # on a new BLE link; a firmware GET before wake was not
@@ -80,25 +88,38 @@ class GuardedEchoAdapter:
                     if await self.async_query(GROUP_CAPABILITIES, CAP_FETCH_ABILITIES) != policy.wake_abilities:
                         raise UltimeaCommandError("Apollo wake capability block does not match V36")
                 elif await self.async_query(GROUP_INFO, INFO_FIRMWARE) != policy.firmware_reply:
-                    raise UltimeaCommandError("Apollo control requires live V36 firmware")
+                    raise UltimeaCommandError(f"Control requires live {policy.firmware} firmware")
+                if policy.required_abilities is not None:
+                    live_model = decode_ascii(await self.async_query(GROUP_INFO, INFO_MODEL))
+                    if profile_for_model(live_model) is not model:
+                        raise UltimeaCommandError("Control requires the verified live model")
+                    abilities = await self.async_query(GROUP_CAPABILITIES, CAP_FETCH_ABILITIES)
+                    if self._client is not client or generation != self._session_generation:
+                        raise UltimeaCommandError("Bluetooth session changed before control")
+                    self.capabilities.raw_ability_flags = tuple(abilities)
+                    self._async_notify_listeners()
+                    if abilities != policy.required_abilities:
+                        raise UltimeaCommandError("Live capability block does not match the verified profile")
                 if self.model_profile is not model or not self.control_feature_available(feature):
                     raise UltimeaCommandError("Verified identity changed during control")
                 if feature is not Feature.POWER:
                     # No attempt to wake the device implicitly for settings.
                     if await self.async_query(GROUP_INFO, INFO_POWER) != b"\x01":
-                        raise UltimeaCommandError("Apollo control requires the soundbar to be on")
+                        raise UltimeaCommandError("Control requires the soundbar to be on")
                 require_curve = profile_id is not None and not profile_select
                 current_volume = None
                 if relative:
                     raw = await self.async_query(GROUP_INFO, INFO_VOLUME)
                     if len(raw) != 1:
-                        raise UltimeaCommandError("Apollo current volume is unknown")
+                        raise UltimeaCommandError("Current volume is unknown")
                     current_volume = raw[0]
                     target = current_volume + delta
+                    if policy.volume_increase_ceiling is not None:
+                        maximum = min(maximum, policy.volume_increase_ceiling)
                     if target < 0 or (delta > 0 and target > maximum):
                         return
                     if target not in policy.values[Feature.VOLUME]:
-                        raise UltimeaCommandError("Apollo volume step exceeds the tested ceiling")
+                        raise UltimeaCommandError("Volume step is outside the tested trial range")
                     data = bytes([target])
                 assert data is not None
                 async with self._command_lock:
@@ -115,13 +136,14 @@ class GuardedEchoAdapter:
                                 and (self.state.eq_band_gains_tenths_db != expected_custom_curve
                                      or generation != expected_custom_generation))
                             or (feature is not Feature.POWER and self.state.power is not True)):
-                        raise UltimeaCommandError("Apollo Bluetooth session changed before control")
+                        raise UltimeaCommandError("Bluetooth session changed before control")
                     if profile_id is not None:
                         self._clear_profile_curve()
                     future = asyncio.get_running_loop().create_future()
                     self._pending = (GROUP_CONTROL, command, None if profile_select else data, future)
                     if profile_select:
                         self._profile_reply_expected = profile_id
+                    acknowledged = False
                     try:
                         await client.write_gatt_char(
                             self._write_uuid, build_command(GROUP_CONTROL, command, data),
@@ -130,15 +152,18 @@ class GuardedEchoAdapter:
                         frame = await asyncio.wait_for(future, timeout=timeout)
                         if (not self.connected or self._client is not client
                                 or self._session_generation != generation):
-                            raise UltimeaCommandError("Apollo Bluetooth session changed before acknowledgement")
+                            raise UltimeaCommandError("Bluetooth session changed before acknowledgement")
+                        acknowledged = True
                         return frame
                     except TimeoutError as err:
-                        raise UltimeaCommandError("Apollo control was not acknowledged") from err
+                        raise UltimeaCommandError("Control was not acknowledged") from err
                     except Exception as err:
                         if isinstance(err, UltimeaError):
                             raise
                         raise UltimeaCommandError(str(err)) from err
                     finally:
+                        if policy.required_abilities is not None and not acknowledged:
+                            self._guarded_unconfirmed_generation = generation
                         if profile_select:
                             self._profile_reply_expected = None
                         if self._pending and self._pending[3] is future:
